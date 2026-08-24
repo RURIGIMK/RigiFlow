@@ -7,6 +7,7 @@ import '../ingestion/sms_listener_service.dart';
 import '../ingestion/ingestion_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../forecasting/forecasting_screen.dart';
+import '../ai_agent/reports_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -137,6 +138,20 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ).animate().fadeIn(delay: 350.ms).slideY(begin: 0.15, end: 0),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const ReportsScreen()),
+                    ),
+                    icon: const Icon(Icons.auto_awesome),
+                    label: const Text('AI Report'),
+                  ),
+                ),
+              ).animate().fadeIn(delay: 400.ms).slideY(begin: 0.15, end: 0),
             ],
           ),
         ),
