@@ -1,5 +1,4 @@
-import 'package:google_generative_ai/google_generative_ai.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:firebase_ai/firebase_ai.dart';
 
 class GeminiException implements Exception {
   final String message;
@@ -13,24 +12,26 @@ class GeminiService {
   factory GeminiService() => _instance;
   GeminiService._internal();
 
-  GenerativeModel? _model;
+  GenerativeModel? _plainModel;
 
-  GenerativeModel _getModel() {
-    final apiKey = dotenv.env['GEMINI_API_KEY'];
-    if (apiKey == null || apiKey.isEmpty) {
-      throw GeminiException('Missing Gemini API key — check your .env file.');
+  /// Pass tools/systemInstruction for an agentic (function-calling) model;
+  /// call with no arguments for the plain text-generation model used by
+  /// report generation.
+  GenerativeModel getModel({List<Tool>? tools, Content? systemInstruction}) {
+    if (tools != null || systemInstruction != null) {
+      return FirebaseAI.googleAI().generativeModel(
+        model: 'gemini-3.1-flash-lite',
+        tools: tools,
+        systemInstruction: systemInstruction,
+      );
     }
-    // gemini-3.1-flash-lite: GA (not preview), free tier, explicitly
-    // designed for simple/cost-efficient data-processing tasks like
-    // turning a small aggregated summary into a written report.
-    _model ??= GenerativeModel(model: 'gemini-3.1-flash-lite', apiKey: apiKey);
-    return _model!;
+    _plainModel ??= FirebaseAI.googleAI().generativeModel(model: 'gemini-3.1-flash-lite');
+    return _plainModel!;
   }
 
   Future<String> generateText(String prompt) async {
     try {
-      final model = _getModel();
-      final response = await model
+      final response = await getModel()
           .generateContent([Content.text(prompt)])
           .timeout(const Duration(seconds: 30));
       final text = response.text;
