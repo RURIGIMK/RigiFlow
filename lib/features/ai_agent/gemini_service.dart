@@ -20,12 +20,12 @@ class GeminiService {
   GenerativeModel getModel({List<Tool>? tools, Content? systemInstruction}) {
     if (tools != null || systemInstruction != null) {
       return FirebaseAI.googleAI().generativeModel(
-        model: 'gemini-3.1-flash-lite',
+        model: 'gemini-2.5-flash',
         tools: tools,
         systemInstruction: systemInstruction,
       );
     }
-    _plainModel ??= FirebaseAI.googleAI().generativeModel(model: 'gemini-3.1-flash-lite');
+    _plainModel ??= FirebaseAI.googleAI().generativeModel(model: 'gemini-2.5-flash');
     return _plainModel!;
   }
 
