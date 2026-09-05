@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:telephony/telephony.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'parsing/sms_parser.dart';
 import 'parsing/parser_patterns.dart';
 import '../transactions/database/transaction_db.dart';
 import '../ingestion/models/transaction_model.dart';
+import '../sync/firestore_sync_service.dart';
 
 @pragma('vm:entry-point')
 void backgroundMessageHandler(SmsMessage message) async {
@@ -17,7 +19,12 @@ void backgroundMessageHandler(SmsMessage message) async {
     ),
   );
   if (parsed != null) {
-    await db.insertTransaction(parsed);
+    final savedTx = await db.insertTransaction(parsed);
+    // Best-effort — if this fails while backgrounded, the transaction
+    // is still safe locally and will sync on the next foreground event.
+    try {
+      await FirestoreSyncService().syncTransaction(savedTx);
+    } catch (_) {}
   }
   await db.close();
 }
@@ -42,15 +49,15 @@ class SmsListenerService {
   bool _isListening = false;
   bool _isImporting = false;
 
-  // Raised from the original 30-day-window sizing (3000 / 25s) to
-  // accommodate scanning a full multi-year inbox now that there's no
-  // date cutoff — regex scanning itself is fast (the earlier hang was
-  // a database bug, already fixed), so this is a generous safety net,
-  // not an expected bottleneck.
   static const int _maxMessagesToScan = 20000;
   static const Duration _importTimeBudget = Duration(seconds: 90);
 
   Stream<TransactionModel> get newTransactions => _transactionStreamController.stream;
+
+  Future<bool> _isHostDevice() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('device_role') == 'host';
+  }
 
   Future<SmsPermissionState> requestPermissions() async {
     final status = await ph.Permission.sms.request();
@@ -91,17 +98,15 @@ class SmsListenerService {
         if (parsed != null) {
           final savedTx = await TransactionDatabase().insertTransaction(parsed);
           _transactionStreamController.add(savedTx);
+          if (await _isHostDevice()) {
+            FirestoreSyncService().syncTransaction(savedTx); // fire-and-forget, best-effort
+          }
         }
       },
       onBackgroundMessage: backgroundMessageHandler,
     );
   }
 
-  /// Imports the FULL SMS inbox history available on the device — no
-  /// date cutoff. How far back this actually reaches is bounded by
-  /// whatever the phone's own SMS app has retained (some phones/OEMs
-  /// periodically prune very old SMS for storage) — not something the
-  /// app can control beyond reading whatever's still there.
   Future<int> importExistingInbox({
     void Function(ImportProgress progress)? onProgress,
   }) async {
@@ -162,6 +167,9 @@ class SmsListenerService {
 
       if (toImport.isNotEmpty) {
         await TransactionDatabase().insertTransactionsBatch(toImport);
+        if (await _isHostDevice()) {
+          FirestoreSyncService().syncTransactionsBatch(toImport); // fire-and-forget
+        }
       }
       return matched;
     } finally {
