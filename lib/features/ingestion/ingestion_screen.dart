@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme.dart';
 import '../ingestion/models/transaction_model.dart';
 import '../transactions/database/transaction_db.dart';
 import '../transactions/models/category.dart';
+import '../sync/firestore_sync_service.dart';
 import 'sms_listener_service.dart';
 
 enum _DirectionFilter { all, inOnly, outOnly }
@@ -247,6 +249,36 @@ class _IngestionScreenState extends State<IngestionScreen>
     await ph.openAppSettings();
   }
 
+  Future<void> _manualCloudSync() async {
+    final prefs = await SharedPreferences.getInstance();
+    final role = prefs.getString('device_role');
+
+    final all = await _db.getFilteredTransactions(limit: 10000);
+
+    String resultMessage;
+    try {
+      await FirestoreSyncService().syncTransactionsBatch(all);
+      resultMessage = 'device_role: $role\nAttempted to sync ${all.length} transactions.\n'
+          'Check Firebase Console now — if still empty, the batch call itself is silently failing '
+          'despite no exception, which points at security rules.';
+    } catch (e) {
+      resultMessage = 'device_role: $role\nSync FAILED with error:\n$e';
+    }
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Sync Result'),
+        content: SingleChildScrollView(child: Text(resultMessage)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
+
   /// Opens the full transaction detail sheet. If the person changes the
   /// category from within it (nested category-picker sheet), the detail
   /// sheet pops back here with the new category name, which we persist
@@ -281,7 +313,14 @@ class _IngestionScreenState extends State<IngestionScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('Transactions'),
-        actions: [if (granted) const _LiveSyncIndicator()],
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.cloud_upload_outlined),
+            tooltip: 'Sync to Cloud (test)',
+            onPressed: _manualCloudSync,
+          ),
+          if (granted) const _LiveSyncIndicator(),
+        ],
       ),
       body: Column(
         children: [
