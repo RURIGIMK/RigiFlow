@@ -56,7 +56,10 @@ class SmsListenerService {
 
   Future<bool> _isHostDevice() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('device_role') == 'host';
+    final role = prefs.getString('device_role');
+    // ignore: avoid_print
+    print('[FirestoreSync] device_role = $role');
+    return role == 'host';
   }
 
   Future<SmsPermissionState> requestPermissions() async {
