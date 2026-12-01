@@ -12,11 +12,9 @@ import '../home/home_screen.dart';
 import '../ingestion/ingestion_pipeline.dart';
 import '../ingestion/sms_listener_service.dart';
 import '../insights/insights_screen.dart';
-import '../pay/pay_screen.dart';
 import '../sync/firestore_sync_service.dart';
-import '../wealth/wealth_screen.dart';
 
-enum ShellTab { home, activity, pay, wealth, insights }
+enum ShellTab { home, activity, insights }
 
 final shellTabProvider = StateProvider<ShellTab>((ref) => ShellTab.home);
 
@@ -98,7 +96,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     final tab = ref.watch(shellTabProvider);
     final c = context.rf;
 
-    const pages = [HomeScreen(), ActivityScreen(), PayScreen(), WealthScreen(), InsightsScreen()];
+    const pages = [HomeScreen(), ActivityScreen(), InsightsScreen()];
 
     return Scaffold(
       body: IndexedStack(index: tab.index, children: pages),
@@ -114,12 +112,6 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
             NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
             NavigationDestination(
                 icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long_rounded), label: 'Activity'),
-            NavigationDestination(
-                icon: Icon(Icons.send_to_mobile_outlined), selectedIcon: Icon(Icons.send_to_mobile_rounded), label: 'Pay'),
-            NavigationDestination(
-                icon: Icon(Icons.account_balance_wallet_outlined),
-                selectedIcon: Icon(Icons.account_balance_wallet_rounded),
-                label: 'Wealth'),
             NavigationDestination(
                 icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights_rounded), label: 'Insights'),
           ],

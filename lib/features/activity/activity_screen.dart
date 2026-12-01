@@ -11,7 +11,6 @@ import '../ingestion/models/transaction_model.dart';
 import '../ingestion/sms_listener_service.dart';
 import '../transactions/database/transaction_db.dart';
 import '../transactions/models/category.dart';
-import 'add_transaction_sheet.dart';
 import 'transaction_detail_sheet.dart';
 
 enum _Direction { all, moneyIn, moneyOut }
@@ -205,11 +204,6 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     }
 
     return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'Add a cash transaction',
-        onPressed: () => showAddTransactionSheet(context),
-        child: const Icon(Icons.add_rounded),
-      ),
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(

@@ -4,12 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/design/design.dart';
 import '../../core/providers.dart';
 import '../ai_agent/ask_screen.dart';
-import '../ai_agent/gemini_service.dart';
+import '../ai_agent/ai_client.dart';
 import '../ai_agent/report_generator.dart';
-import '../settings/ai_check_sheet.dart';
 import '../budgets/budgets_screen.dart';
 import '../forecasting/models/forecast_result.dart';
 import '../transactions/models/category.dart';
+import 'monthly_spending_list.dart';
 
 /// Where the month is heading: forecast, category mix, unusual spend,
 /// fees, and a month-by-month trend. Plus an AI-written summary on demand.
@@ -57,6 +57,7 @@ class InsightsScreen extends ConsumerWidget {
               ),
             ),
             const SliverToBoxAdapter(child: _Trend()),
+            const SliverToBoxAdapter(child: _EveryMonth()),
             const SliverToBoxAdapter(child: _AiReport()),
             const SliverToBoxAdapter(child: Gap(Space.xxxl * 2)),
           ]),
@@ -238,7 +239,7 @@ class _Trend extends ConsumerWidget {
     final avgOut = months.fold<double>(0, (s, m) => s + m.totalOut) / months.length;
     final avgIn = months.fold<double>(0, (s, m) => s + m.totalIn) / months.length;
     return Column(children: [
-      const SectionHeader('Last ${6} months'),
+      const SectionHeader('Last 6 months'),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.page),
         child: RFCard(
@@ -256,6 +257,23 @@ class _Trend extends ConsumerWidget {
             ]),
           ]),
         ),
+      ),
+    ]);
+  }
+}
+
+class _EveryMonth extends ConsumerWidget {
+  const _EveryMonth();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final all = ref.watch(monthlySummariesProvider).valueOrNull ?? const <MonthlySummary>[];
+    if (all.isEmpty) return const SizedBox.shrink();
+    return Column(children: [
+      const SectionHeader('Every month'),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.page),
+        child: RFCard(child: MonthlySpendingList(months: all.reversed.toList())),
       ),
     ]);
   }
@@ -296,7 +314,7 @@ class _AiReportState extends State<_AiReport> {
       final r = await ReportGenerator().generateReport(_period);
       if (mounted) setState(() => _report = plainText(r));
     } catch (e) {
-      if (mounted) setState(() => _error = e is GeminiException ? e.message : GeminiService.describe(e));
+      if (mounted) setState(() => _error = e is AiException ? e.message : 'Couldn\'t write the summary: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -327,10 +345,7 @@ class _AiReportState extends State<_AiReport> {
             ],
             if (_error != null) ...[
               Text(_error!, style: context.text.bodySmall?.copyWith(color: c.danger)),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(onPressed: () => showAiCheck(context), child: const Text('Check AI connection')),
-              ),
+              const Gap(Space.md),
             ],
             OutlinedButton.icon(
               onPressed: _loading ? null : _generate,
@@ -340,7 +355,7 @@ class _AiReportState extends State<_AiReport> {
               label: Text(_report == null ? 'Write my summary' : 'Rewrite'),
             ),
             const Gap(Space.xs),
-            Text('Only totals per category are sent to Gemini, never individual messages.',
+            Text('Only totals per category are sent to the AI, never individual messages.',
                 style: context.text.bodySmall?.copyWith(color: c.textTertiary)),
           ]),
         ),

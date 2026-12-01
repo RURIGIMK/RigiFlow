@@ -14,8 +14,7 @@ import '../auth/auth_service.dart';
 import '../ingestion/models/transaction_model.dart';
 import '../shell/app_lock.dart';
 import '../shell/app_shell.dart';
-import '../statements/import_screen.dart';
-import 'ai_check_sheet.dart';
+import '../ai_agent/ai_client.dart';
 import '../sync/firestore_sync_service.dart';
 import '../transactions/database/transaction_db.dart';
 
@@ -104,26 +103,21 @@ class SettingsScreen extends ConsumerWidget {
         const SectionHeader('Data'),
         RFGroup(children: [
           RFListRow(
-            icon: Icons.upload_file_rounded,
-            iconColor: c.info,
-            title: 'Import statements',
-            subtitle: 'M-PESA PDF, bank CSV, or rescan SMS',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen())),
-          ),
-          RFListRow(
             icon: Icons.download_rounded,
             iconColor: c.income,
             title: 'Export to CSV',
             subtitle: 'Every transaction, for Excel or Sheets',
             onTap: () => _export(context),
           ),
-          RFListRow(
-            icon: Icons.auto_awesome_rounded,
-            iconColor: c.brand,
-            title: 'Check AI connection',
-            subtitle: 'Find out why Insights or Ask can\'t reach Gemini',
-            onTap: () => showAiCheck(context),
-          ),
+          Builder(builder: (_) {
+            final ai = AiConfig.fromEnv();
+            return RFListRow(
+              icon: Icons.auto_awesome_rounded,
+              iconColor: ai == null ? c.warning : c.brand,
+              title: 'AI assistant',
+              subtitle: ai == null ? 'Not set up: add OPENAI_API_KEY or GEMINI_API_KEY to .env' : 'Using ${ai.label}',
+            );
+          }),
           if (s.isHost)
             RFListRow(
               icon: Icons.cloud_upload_rounded,
@@ -176,8 +170,7 @@ class SettingsScreen extends ConsumerWidget {
           child: Text(
             'RigiFlow reads financial SMS on your main phone and keeps everything in a local database. '
             'A copy of your transactions syncs to your private Firebase space so your other devices and anyone '
-            'you add to your household can view it. AI features send category totals only, never raw messages. '
-            'RigiFlow never moves money: payments open M-PESA, where you confirm with your PIN.',
+            'you add to your household can view it. AI features send category totals only, never raw messages.',
             style: context.text.bodySmall?.copyWith(color: c.textTertiary),
           ),
         ),
