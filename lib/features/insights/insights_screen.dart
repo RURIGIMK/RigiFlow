@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../ai_agent/ask_screen.dart';
 import '../ai_agent/gemini_service.dart';
 import '../ai_agent/report_generator.dart';
+import '../settings/ai_check_sheet.dart';
 import '../budgets/budgets_screen.dart';
 import '../forecasting/models/forecast_result.dart';
 import '../transactions/models/category.dart';
@@ -295,7 +296,7 @@ class _AiReportState extends State<_AiReport> {
       final r = await ReportGenerator().generateReport(_period);
       if (mounted) setState(() => _report = plainText(r));
     } catch (e) {
-      if (mounted) setState(() => _error = e is GeminiException ? e.message : 'Couldn\'t write the report: $e');
+      if (mounted) setState(() => _error = e is GeminiException ? e.message : GeminiService.describe(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -326,7 +327,10 @@ class _AiReportState extends State<_AiReport> {
             ],
             if (_error != null) ...[
               Text(_error!, style: context.text.bodySmall?.copyWith(color: c.danger)),
-              const Gap(Space.md),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: () => showAiCheck(context), child: const Text('Check AI connection')),
+              ),
             ],
             OutlinedButton.icon(
               onPressed: _loading ? null : _generate,

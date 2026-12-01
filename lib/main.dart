@@ -10,6 +10,8 @@ import 'app.dart';
 import 'core/settings/app_settings.dart';
 import 'firebase_options.dart';
 
+const kUsePlayIntegrity = bool.fromEnvironment('PLAY_INTEGRITY');
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
@@ -20,12 +22,13 @@ Future<void> main() async {
     await dotenv.load(fileName: '.env', isOptional: true);
   } catch (_) {}
 
-  // Debug builds use the debug provider (register the token printed in
-  // logcat in the Firebase console). Release builds use Play Integrity,
-  // which works for sideloaded APKs too once the app's SHA-256 is added
-  // to the Firebase project.
+  // Firebase enforces App Check for AI Logic. Play Integrity only trusts
+  // apps installed from Google Play, so sideloaded builds use the debug
+  // provider: register this phone's debug token once in the Firebase
+  // console (Settings → Check AI connection explains how). Build with
+  // --dart-define=PLAY_INTEGRITY=true once RigiFlow ships on Play.
   await FirebaseAppCheck.instance.activate(
-    androidProvider: kReleaseMode ? AndroidProvider.playIntegrity : AndroidProvider.debug,
+    androidProvider: kUsePlayIntegrity ? AndroidProvider.playIntegrity : AndroidProvider.debug,
     appleProvider: kReleaseMode ? AppleProvider.appAttest : AppleProvider.debug,
   );
 

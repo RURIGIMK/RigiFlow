@@ -59,9 +59,13 @@ State is managed with Riverpod. Every write goes through a repository, and then 
    ```bash
    firebase deploy --only firestore:rules,firestore:indexes
    ```
-4. App Check: debug builds use the debug provider (register the token printed in logcat). Release builds use Play Integrity; add your release keystore's SHA-256 to the Firebase Android app. This works for sideloaded APKs too, so you don't need a Play Store listing.
-5. Optional: copy `.env.example` to `.env` and add `RAPIDAPI_KEY` for live NSE prices. The app runs without it.
-6. `flutter run` on an Android phone. SMS reading is Android only.
+4. Turn on AI: Firebase console → AI Logic → Get started → Gemini Developer API.
+5. App Check is enforced for AI Logic. Play Integrity only trusts apps installed from Google Play, so sideloaded builds use the debug provider:
+   - run `adb logcat | grep -i "debug secret"` while opening the app, copy the code,
+   - Firebase console → App Check → Apps → `com.rurigi.rigiflow` → Manage debug tokens → Add.
+   In the app, Settings → Check AI connection shows which step fails. Once on Play, build with `--dart-define=PLAY_INTEGRITY=true` and add the release SHA-256 in Firebase.
+6. Optional: copy `.env.example` to `.env` and add `RAPIDAPI_KEY` for live NSE prices. The app runs without it.
+7. `flutter run` on an Android phone. SMS reading is Android only.
 
 To share a build without the Play Store: `flutter build apk --release` and install the APK directly.
 

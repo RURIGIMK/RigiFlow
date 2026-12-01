@@ -160,44 +160,44 @@ You are RigiFlow's finance assistant. Answer questions about the user's spending
   /// model requests against the real local database, feed results back,
   /// repeat until it returns a final text answer. Capped at 6 rounds so a
   /// misbehaving model can't loop forever.
-  Future<String> ask(String question) async {
-    final model = GeminiService().getModel(
-      tools: [
-        Tool.functionDeclarations([
-          _getCategorySpendFn,
-          _getTotalSpendFn,
-          _getTotalIncomeFn,
-          _listCategoriesFn,
-          _getBudgetsFn,
-          _getBalancesFn,
-          _getBillsFn,
-          _getGoalsFn,
-        ]),
-      ],
-      systemInstruction: Content.text(
-        '$_systemInstructionText\nToday\'s date is ${DateTime.now().toIso8601String().split('T')[0]}.',
-      ),
-    );
+  Future<String> ask(String question) => GeminiService().run((getModel) async {
+        final model = getModel(
+          tools: [
+            Tool.functionDeclarations([
+              _getCategorySpendFn,
+              _getTotalSpendFn,
+              _getTotalIncomeFn,
+              _listCategoriesFn,
+              _getBudgetsFn,
+              _getBalancesFn,
+              _getBillsFn,
+              _getGoalsFn,
+            ]),
+          ],
+          systemInstruction: Content.text(
+            '$_systemInstructionText\nToday\'s date is ${DateTime.now().toIso8601String().split('T')[0]}.',
+          ),
+        );
 
-    final chat = model.startChat();
-    var response = await chat.sendMessage(Content.text(question));
+        final chat = model.startChat();
+        var response = await chat.sendMessage(Content.text(question));
 
-    int rounds = 0;
-    while (response.functionCalls.isNotEmpty && rounds < 6) {
-      rounds++;
-      final functionResponses = <FunctionResponse>[];
-      for (final call in response.functionCalls) {
-        try {
-          functionResponses.add(FunctionResponse(call.name, await _handleFunctionCall(call)));
-        } catch (e) {
-          functionResponses.add(FunctionResponse(call.name, {'error': e.toString()}));
+        int rounds = 0;
+        while (response.functionCalls.isNotEmpty && rounds < 6) {
+          rounds++;
+          final functionResponses = <FunctionResponse>[];
+          for (final call in response.functionCalls) {
+            try {
+              functionResponses.add(FunctionResponse(call.name, await _handleFunctionCall(call)));
+            } catch (e) {
+              functionResponses.add(FunctionResponse(call.name, {'error': e.toString()}));
+            }
+          }
+          response = await chat.sendMessage(Content.functionResponses(functionResponses));
         }
-      }
-      response = await chat.sendMessage(Content.functionResponses(functionResponses));
-    }
 
-    final answer = response.text?.trim() ?? '';
-    if (answer.isEmpty) throw Exception('No response generated.');
-    return answer;
-  }
+        final answer = response.text?.trim() ?? '';
+        if (answer.isEmpty) throw GeminiException('Gemini sent back an empty answer. Try again.');
+        return answer;
+      });
 }
