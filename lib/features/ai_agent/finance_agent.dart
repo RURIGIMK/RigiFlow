@@ -1,4 +1,9 @@
 import 'package:firebase_ai/firebase_ai.dart';
+import '../accounts/accounts_repository.dart';
+import '../budgets/budgets_repository.dart';
+import '../goals/goals_repository.dart';
+import '../loans/loans_repository.dart';
+import '../pay/pay_repository.dart';
 import '../transactions/database/transaction_db.dart';
 import '../ingestion/models/transaction_model.dart';
 import '../transactions/models/category.dart';
@@ -41,8 +46,32 @@ class FinanceAgent {
     parameters: {},
   );
 
+  static final FunctionDeclaration _getBudgetsFn = FunctionDeclaration(
+    'getBudgets',
+    "Gets this month's budgets: limit, amount spent so far, and amount left per category.",
+    parameters: {},
+  );
+
+  static final FunctionDeclaration _getBalancesFn = FunctionDeclaration(
+    'getBalances',
+    'Gets the latest known balance of each account (M-PESA, banks, cash, SACCO) and total debts.',
+    parameters: {},
+  );
+
+  static final FunctionDeclaration _getBillsFn = FunctionDeclaration(
+    'getBills',
+    "Gets the user's monthly bills with due date, amount and whether this month's one is paid.",
+    parameters: {},
+  );
+
+  static final FunctionDeclaration _getGoalsFn = FunctionDeclaration(
+    'getGoals',
+    'Gets savings goals with target, amount saved and the monthly amount needed to hit the deadline.',
+    parameters: {},
+  );
+
   static const _systemInstructionText = '''
-You are RigiFlow's finance assistant. Answer questions about the user's spending using only the tools provided — never invent numbers. Dates must be in YYYY-MM-DD format when calling tools. If a category name the user mentions doesn't exactly match a valid category, call listCategories first to find the right one. Always answer in KES. Keep answers short and conversational — 1-3 sentences unless more detail is clearly needed.
+You are RigiFlow's finance assistant. Answer questions about the user's spending, budgets, balances, bills and goals using only the tools provided — never invent numbers. Dates must be in YYYY-MM-DD format when calling tools. If a category name the user mentions doesn't exactly match a valid category, call listCategories first to find the right one. Always answer in KES. Keep answers short and conversational — 1-3 sentences unless more detail is clearly needed.
 ''';
 
   Future<Map<String, dynamic>> _handleFunctionCall(FunctionCall call) async {
@@ -67,6 +96,58 @@ You are RigiFlow's finance assistant. Answer questions about the user's spending
             start: start, end: end, direction: TransactionDirection.moneyIn);
         return {'total': totals.values.fold(0.0, (s, v) => s + v), 'currency': 'KES'};
 
+      case 'getBudgets':
+        final list = await BudgetsRepository().progress();
+        return {
+          'budgets': [
+            for (final b in list)
+              {'category': b.budget.category, 'limit': b.budget.monthlyLimit, 'spent': b.spent, 'left': b.remaining}
+          ],
+          'currency': 'KES',
+        };
+
+      case 'getBalances':
+        final accounts = await AccountsRepository().getAll();
+        final debt = await LoansRepository().totalOutstanding();
+        return {
+          'accounts': [
+            for (final a in accounts)
+              {'name': a.name, 'balance': a.balance, 'asOf': a.balanceUpdatedAt?.toIso8601String().split('T')[0]}
+          ],
+          'totalDebt': debt,
+          'currency': 'KES',
+        };
+
+      case 'getBills':
+        final bills = await PayRepository().billStatuses();
+        return {
+          'bills': [
+            for (final b in bills)
+              {
+                'name': b.payee.name,
+                'amount': b.bill.amount,
+                'due': b.dueDate.toIso8601String().split('T')[0],
+                'status': b.state.name,
+              }
+          ],
+          'currency': 'KES',
+        };
+
+      case 'getGoals':
+        final goals = await GoalsRepository().progress();
+        return {
+          'goals': [
+            for (final g in goals)
+              {
+                'name': g.goal.name,
+                'target': g.goal.target,
+                'saved': g.current,
+                'monthlyNeeded': g.monthlyNeeded,
+              }
+          ],
+          'currency': 'KES',
+        };
+
       case 'listCategories':
         return {'categories': Categories.names};
 
@@ -87,6 +168,10 @@ You are RigiFlow's finance assistant. Answer questions about the user's spending
           _getTotalSpendFn,
           _getTotalIncomeFn,
           _listCategoriesFn,
+          _getBudgetsFn,
+          _getBalancesFn,
+          _getBillsFn,
+          _getGoalsFn,
         ]),
       ],
       systemInstruction: Content.text(
