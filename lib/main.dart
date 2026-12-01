@@ -12,7 +12,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  // .env holds the optional AI key (OPENAI_API_KEY or GEMINI_API_KEY).
+  // .env holds the optional AI key (GROQ_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY).
   // A missing or empty file must not stop the app from starting.
   try {
     await dotenv.load(fileName: '.env', isOptional: true);

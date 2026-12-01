@@ -9,7 +9,7 @@ A personal finance app for Kenya, built with Flutter. RigiFlow reads M-PESA and 
 - **Insights:** forecast chart, where the money went by category, unusual spending, transaction fees, a 6-month trend and every month on record.
 - **Budgets** per category with a pace marker and suggested limits.
 - **Fuliza** tracked from SMS and flagged on Home while you owe.
-- **Ask RigiFlow** and an AI-written monthly summary, using ChatGPT or Gemini with your own API key.
+- **Ask RigiFlow** and an AI-written monthly summary, using Groq (free), ChatGPT or Gemini with your own API key.
 - **Household:** a second device or family member can view your data read-only.
 - App lock, hide amounts, CSV export, delete local or cloud data.
 
@@ -28,7 +28,7 @@ lib/
   features/
     ingestion/      SMS parsers, IngestionPipeline (shared by live SMS, background
                     isolate and inbox import)
-    ai_agent/       AiClient (OpenAI or Gemini by API key), FinanceAgent tools
+    ai_agent/       AiClient (Groq, OpenAI or Gemini by API key, with fallback), FinanceAgent tools
     forecasting/    month-end forecast and anomaly detection
     accounts/ loans/ budgets/
     sync/           Firestore writer, viewer mirror and household grants
@@ -45,7 +45,7 @@ State is managed with Riverpod. Every write goes through a repository, and then 
    ```bash
    firebase deploy --only firestore:rules,firestore:indexes
    ```
-4. For AI features, copy `.env.example` to `.env` and set `OPENAI_API_KEY` (ChatGPT) or `GEMINI_API_KEY` (free from Google AI Studio). Everything else works without a key. The key is bundled into the APK, which is fine for a personal build but not for a public release; a public release should call the AI from a server instead.
+4. For AI features, copy `.env.example` to `.env` and set `GROQ_API_KEY` (free and fast, from console.groq.com). `OPENAI_API_KEY` and `GEMINI_API_KEY` also work and are used as fallbacks if the first provider is slow. Everything else works without a key. The key is bundled into the APK, which is fine for a personal build but not for a public release; a public release should call the AI from a server instead.
 5. `flutter run` on an Android phone. SMS reading is Android only.
 
 To share a build without the Play Store: `flutter build apk --release` and install the APK directly.
@@ -61,4 +61,4 @@ Tests cover the SMS parsers, the ingestion pipeline, database migrations, foreca
 
 ## Privacy
 
-Financial data stays in a local SQLite database. A copy syncs to your own Firestore space for your other devices and anyone you add to your household. AI features send totals only (per category or month), never raw messages or account numbers, to OpenAI or Google depending on the key you set.
+Financial data stays in a local SQLite database. A copy syncs to your own Firestore space for your other devices and anyone you add to your household. AI features send totals only (per category or month), never raw messages or account numbers, to the AI provider whose key you set (Groq, OpenAI or Google).
