@@ -1,6 +1,69 @@
 enum TransactionDirection { moneyIn, moneyOut }
 
-enum TransactionSource { mpesa, equity, kcb, unknown }
+/// Where a transaction was reported from. New values are appended so the
+/// names already stored locally and in Firestore keep resolving.
+enum TransactionSource {
+  mpesa,
+  equity,
+  kcb,
+  unknown,
+  coop,
+  ncba,
+  stanbic,
+  absa,
+  imbank,
+  dtb,
+  family,
+  stanchart,
+  bank,
+  manual,
+}
+
+extension TransactionSourceLabel on TransactionSource {
+  String get label {
+    switch (this) {
+      case TransactionSource.mpesa:
+        return 'M-PESA';
+      case TransactionSource.equity:
+        return 'Equity';
+      case TransactionSource.kcb:
+        return 'KCB';
+      case TransactionSource.coop:
+        return 'Co-op Bank';
+      case TransactionSource.ncba:
+        return 'NCBA';
+      case TransactionSource.stanbic:
+        return 'Stanbic';
+      case TransactionSource.absa:
+        return 'Absa';
+      case TransactionSource.imbank:
+        return 'I&M';
+      case TransactionSource.dtb:
+        return 'DTB';
+      case TransactionSource.family:
+        return 'Family Bank';
+      case TransactionSource.stanchart:
+        return 'Standard Chartered';
+      case TransactionSource.bank:
+        return 'Bank';
+      case TransactionSource.manual:
+        return 'Manual';
+      case TransactionSource.unknown:
+        return 'Other';
+    }
+  }
+
+  /// The account this source's balance updates land on.
+  String get accountKey => name;
+
+  bool get isBank =>
+      this != TransactionSource.mpesa &&
+      this != TransactionSource.unknown &&
+      this != TransactionSource.manual;
+}
+
+/// How a transaction reached this device.
+enum TransactionOrigin { sms, statement, sync, manual }
 
 class TransactionModel {
   final int? id;
@@ -14,6 +77,17 @@ class TransactionModel {
   final DateTime timestamp;
   final DateTime createdAt;
 
+  /// Transaction cost charged on top of [amount] (M-PESA "Transaction cost").
+  final double? fee;
+
+  /// Account balance reported right after this transaction, when known.
+  final double? balanceAfter;
+
+  /// Paybill account number or bank reference.
+  final String? reference;
+  final TransactionOrigin origin;
+  final String? _syncId;
+
   TransactionModel({
     this.id,
     required this.rawSms,
@@ -25,7 +99,25 @@ class TransactionModel {
     this.category = 'Uncategorized',
     required this.timestamp,
     DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now();
+    this.fee,
+    this.balanceAfter,
+    this.reference,
+    this.origin = TransactionOrigin.sms,
+    String? syncId,
+  })  : createdAt = createdAt ?? DateTime.now(),
+        _syncId = syncId;
+
+  /// Stable identity shared by the local DB and Firestore. Prefers the
+  /// provider's receipt code; otherwise source + time + amount, which is
+  /// the same fallback the first Firestore sync used.
+  String get syncId =>
+      _syncId ??
+      transactionCode ??
+      '${source.name}_${timestamp.millisecondsSinceEpoch}_${amount.toStringAsFixed(2)}';
+
+  bool get isIncome => direction == TransactionDirection.moneyIn;
+
+  double get signedAmount => isIncome ? amount : -amount;
 
   TransactionModel copyWith({
     int? id,
@@ -38,6 +130,11 @@ class TransactionModel {
     String? category,
     DateTime? timestamp,
     DateTime? createdAt,
+    double? fee,
+    double? balanceAfter,
+    String? reference,
+    TransactionOrigin? origin,
+    String? syncId,
   }) {
     return TransactionModel(
       id: id ?? this.id,
@@ -50,6 +147,11 @@ class TransactionModel {
       category: category ?? this.category,
       timestamp: timestamp ?? this.timestamp,
       createdAt: createdAt ?? this.createdAt,
+      fee: fee ?? this.fee,
+      balanceAfter: balanceAfter ?? this.balanceAfter,
+      reference: reference ?? this.reference,
+      origin: origin ?? this.origin,
+      syncId: syncId ?? _syncId,
     );
   }
 
@@ -65,8 +167,19 @@ class TransactionModel {
       'category': category,
       'timestamp': timestamp.millisecondsSinceEpoch,
       'created_at': createdAt.millisecondsSinceEpoch,
+      'sync_id': syncId,
+      'fee': fee,
+      'balance_after': balanceAfter,
+      'reference': reference,
+      'account_key': source.accountKey,
+      'origin': origin.name,
     };
   }
+
+  /// The cloud copy never carries the raw SMS text or local row id.
+  Map<String, dynamic> toCloudMap() => toMap()
+    ..remove('id')
+    ..remove('raw_sms');
 
   factory TransactionModel.fromMap(Map<String, dynamic> map) {
     try {
@@ -87,6 +200,14 @@ class TransactionModel {
         category: map['category'] as String? ?? 'Uncategorized',
         timestamp: DateTime.fromMillisecondsSinceEpoch((map['timestamp'] as num?)?.toInt() ?? 0),
         createdAt: DateTime.fromMillisecondsSinceEpoch((map['created_at'] as num?)?.toInt() ?? 0),
+        fee: (map['fee'] as num?)?.toDouble(),
+        balanceAfter: (map['balance_after'] as num?)?.toDouble(),
+        reference: map['reference'] as String?,
+        origin: TransactionOrigin.values.firstWhere(
+          (e) => e.name == map['origin'],
+          orElse: () => TransactionOrigin.sms,
+        ),
+        syncId: map['sync_id'] as String?,
       );
     } catch (e) {
       return TransactionModel(

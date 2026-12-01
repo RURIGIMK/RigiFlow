@@ -1,0 +1,61 @@
+rules_version = '2';
+
+// RigiFlow security rules.
+//
+// Every document lives under users/{uid}. The owner can read and write
+// all of it. People the owner adds under users/{uid}/viewers/{viewerUid}
+// (a second device signed in to another account, or a household member)
+// get read-only access to transactions and accounts, nothing else.
+// Everything outside users/{uid} is closed.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isViewer(uid) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(uid)/viewers/$(request.auth.uid));
+    }
+
+    function validTransaction() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['amount', 'direction', 'source', 'timestamp', 'category'])
+        && d.amount is number && d.amount >= 0
+        && d.direction in ['moneyIn', 'moneyOut']
+        && d.timestamp is int
+        && d.category is string && d.category.size() <= 64
+        && !d.keys().hasAny(['raw_sms']);
+    }
+
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+
+      match /transactions/{docId} {
+        allow read: if isOwner(uid) || isViewer(uid);
+        allow create, update: if isOwner(uid) && validTransaction();
+        allow delete: if isOwner(uid);
+      }
+
+      match /accounts/{accountKey} {
+        allow read: if isOwner(uid) || isViewer(uid);
+        allow write: if isOwner(uid);
+      }
+
+      match /viewers/{viewerUid} {
+        // A viewer may read their own grant to confirm access.
+        allow read: if isOwner(uid) || (signedIn() && request.auth.uid == viewerUid);
+        allow write: if isOwner(uid) && viewerUid != uid;
+      }
+
+      // Anything else the app adds later stays owner-only by default.
+      match /{rest=**} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+  }
+}
