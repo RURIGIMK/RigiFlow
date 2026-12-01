@@ -110,12 +110,15 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => _export(context),
           ),
           Builder(builder: (_) {
-            final ai = AiConfig.fromEnv();
+            final all = AiConfig.allFromEnv();
+            final ai = all.isEmpty ? null : all.first;
             return RFListRow(
               icon: Icons.auto_awesome_rounded,
               iconColor: ai == null ? c.warning : c.brand,
               title: 'AI assistant',
-              subtitle: ai == null ? 'Not set up: add OPENAI_API_KEY or GEMINI_API_KEY to .env' : 'Using ${ai.label}',
+              subtitle: ai == null
+                  ? 'Not set up: add GROQ_API_KEY (free) to .env'
+                  : 'Using ${ai.label}${all.length > 1 ? ', then ${all.skip(1).map((a) => a.service).join(', ')} if it\'s slow' : ''}',
             );
           }),
           if (s.isHost)
