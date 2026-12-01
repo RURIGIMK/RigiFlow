@@ -2,18 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rigiflow/core/database/app_database.dart';
-import 'package:rigiflow/core/design/app_theme.dart';
+import 'package:rigiflow/core/design/design.dart';
 import 'package:rigiflow/core/settings/app_settings.dart';
 import 'package:rigiflow/features/activity/activity_screen.dart';
 import 'package:rigiflow/features/ai_agent/ask_screen.dart';
 import 'package:rigiflow/features/budgets/budgets_repository.dart';
 import 'package:rigiflow/features/budgets/budgets_screen.dart';
+import 'package:rigiflow/features/home/home_screen.dart';
+import 'package:rigiflow/features/auth/auth_gate.dart';
 import 'package:rigiflow/features/ingestion/ingestion_pipeline.dart';
 import 'package:rigiflow/features/insights/insights_screen.dart';
-import 'package:rigiflow/features/loans/loans_screen.dart';
-import 'package:rigiflow/features/pay/pay_screen.dart';
 import 'package:rigiflow/features/settings/settings_screen.dart';
-import 'package:rigiflow/features/wealth/wealth_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/test_db.dart';
@@ -49,24 +48,25 @@ void main() {
     SharedPreferences.setMockInitialValues({'device_role': 'host'});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(ProviderScope(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        authStateProvider.overrideWith((ref) => Stream.value(null)),
+      ],
       child: MaterialApp(theme: RFTheme.build(b), home: screen),
     ));
-    // sqflite_ffi works on real isolates; let it finish, then settle.
-    for (var i = 0; i < 4; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
-      await tester.pump(const Duration(milliseconds: 100));
+    // sqflite_ffi runs on a real isolate; give each chained query a turn.
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pump(const Duration(milliseconds: 20));
     }
     await tester.pump(const Duration(seconds: 2));
   }
 
   final screens = <String, Widget Function()>{
+    'Home': () => const HomeScreen(),
     'Activity': () => const ActivityScreen(),
-    'Pay': () => const PayScreen(),
-    'Wealth': () => const WealthScreen(),
     'Insights': () => const InsightsScreen(),
     'Budgets': () => const BudgetsScreen(),
-    'Debts': () => const LoansScreen(),
     'Ask': () => const AskScreen(),
   };
 
@@ -91,6 +91,15 @@ void main() {
     await tester.runAsync(seed);
     await pumpScreen(tester, const ActivityScreen(), Brightness.dark);
     expect(find.textContaining(RegExp('naivas', caseSensitive: false)), findsWidgets);
+  });
+
+  testWidgets('Home shows this month, the forecast and spending by month', (tester) async {
+    await tester.runAsync(seed);
+    await pumpScreen(tester, const HomeScreen(), Brightness.dark);
+    expect(find.byType(Skeleton), findsNothing);
+    expect(find.textContaining('SPENT IN'), findsOneWidget);
+    expect(find.text('Forecast for the month'), findsOneWidget);
+    expect(find.text('Spending by month'), findsOneWidget);
   });
 
   test('CSV export has a header row', () {

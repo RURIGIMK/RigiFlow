@@ -1,13 +1,14 @@
 import '../ingestion/models/transaction_model.dart';
 import '../transactions/database/transaction_db.dart';
 import '../forecasting/forecasting_engine.dart';
-import 'gemini_service.dart';
+import 'ai_client.dart';
 
 enum ReportPeriod { thisWeek, thisMonth }
 
 class ReportGenerator {
   final TransactionDatabase _db = TransactionDatabase();
-  final GeminiService _gemini = GeminiService();
+  final AiClient _ai;
+  ReportGenerator({AiClient? client}) : _ai = client ?? AiClient();
 
   Future<String> generateReport(ReportPeriod period) async {
     final now = DateTime.now();
@@ -75,6 +76,6 @@ You are a friendly, concise personal finance assistant writing a short spending 
 $summary
 ''';
 
-    return _gemini.generateText(prompt);
+    return _ai.complete(prompt);
   }
 }

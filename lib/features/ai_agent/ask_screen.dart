@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/design/design.dart';
 import '../insights/insights_screen.dart' show plainText;
-import '../settings/ai_check_sheet.dart';
 import 'finance_agent.dart';
-import 'gemini_service.dart';
+import 'ai_client.dart';
 
 class _Msg {
   final String text;
@@ -32,8 +31,8 @@ class _AskScreenState extends State<AskScreen> {
   static const _starters = [
     'How much did I spend on food this month?',
     'Am I on track with my budgets?',
-    'Which bills are still unpaid?',
-    'How much do I need to save monthly for my goals?',
+    'Which month did I spend the most?',
+    'What is my M-PESA balance?',
     'Compare my spending this month with last month',
   ];
 
@@ -57,7 +56,7 @@ class _AskScreenState extends State<AskScreen> {
       final a = await _agent.ask(q);
       if (mounted) setState(() => _messages.add(_Msg(plainText(a))));
     } catch (e) {
-      final msg = e is GeminiException ? e.message : GeminiService.describe(e);
+      final msg = e is AiException ? e.message : 'Something went wrong: $e';
       if (mounted) setState(() => _messages.add(_Msg(msg, error: true)));
     } finally {
       if (mounted) setState(() => _thinking = false);
@@ -77,13 +76,7 @@ class _AskScreenState extends State<AskScreen> {
   Widget build(BuildContext context) {
     final c = context.rf;
     return Scaffold(
-      appBar: AppBar(title: const Text('Ask RigiFlow'), actions: [
-        IconButton(
-          tooltip: 'Check AI connection',
-          icon: const Icon(Icons.health_and_safety_outlined),
-          onPressed: () => showAiCheck(context),
-        ),
-      ]),
+      appBar: AppBar(title: const Text('Ask RigiFlow')),
       body: Column(children: [
         Expanded(
           child: _messages.isEmpty
@@ -94,8 +87,8 @@ class _AskScreenState extends State<AskScreen> {
                   Text('Ask about your money', textAlign: TextAlign.center, style: context.text.titleLarge),
                   const Gap(Space.xs),
                   Text(
-                    'Answers come from your own transactions, budgets, bills and goals on this phone. '
-                    'Only the totals needed for an answer are sent to Gemini.',
+                    'Answers come from your own transactions and budgets on this phone. '
+                    'Only the totals needed for an answer are sent to the AI, never your messages.',
                     textAlign: TextAlign.center,
                     style: context.text.bodySmall,
                   ),

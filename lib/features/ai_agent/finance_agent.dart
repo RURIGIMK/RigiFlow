@@ -1,102 +1,79 @@
-import 'package:firebase_ai/firebase_ai.dart';
 import '../accounts/accounts_repository.dart';
 import '../budgets/budgets_repository.dart';
-import '../goals/goals_repository.dart';
-import '../loans/loans_repository.dart';
-import '../pay/pay_repository.dart';
-import '../transactions/database/transaction_db.dart';
 import '../ingestion/models/transaction_model.dart';
+import '../loans/loans_repository.dart';
+import '../transactions/database/transaction_db.dart';
 import '../transactions/models/category.dart';
-import 'gemini_service.dart';
+import 'ai_client.dart';
 
+/// Answers questions about your money. The model never sees raw SMS: it
+/// calls these tools, which query the local database and return totals.
 class FinanceAgent {
+  final AiClient _ai;
   final TransactionDatabase _db = TransactionDatabase();
+  FinanceAgent({AiClient? client}) : _ai = client ?? AiClient();
 
-  static final FunctionDeclaration _getCategorySpendFn = FunctionDeclaration(
-    'getCategorySpend',
-    'Gets the total amount spent in one category over a date range.',
-    parameters: {
-      'category': Schema(SchemaType.string, description: 'Exact category name, e.g. "Food & Groceries"'),
-      'startDate': Schema(SchemaType.string, description: 'Start date, format YYYY-MM-DD'),
-      'endDate': Schema(SchemaType.string, description: 'End date, format YYYY-MM-DD'),
-    },
-  );
+  static const _dates = {
+    'startDate': {'type': 'string', 'description': 'Start date, YYYY-MM-DD'},
+    'endDate': {'type': 'string', 'description': 'End date, YYYY-MM-DD'},
+  };
 
-  static final FunctionDeclaration _getTotalSpendFn = FunctionDeclaration(
-    'getTotalSpend',
-    'Gets total money spent (all categories except Savings) over a date range.',
-    parameters: {
-      'startDate': Schema(SchemaType.string, description: 'Start date, format YYYY-MM-DD'),
-      'endDate': Schema(SchemaType.string, description: 'End date, format YYYY-MM-DD'),
-    },
-  );
+  DateTime _d(Map<String, dynamic> a, String k) => DateTime.parse(a[k] as String);
+  DateTime _end(Map<String, dynamic> a) => _d(a, 'endDate').add(const Duration(hours: 23, minutes: 59, seconds: 59));
 
-  static final FunctionDeclaration _getTotalIncomeFn = FunctionDeclaration(
-    'getTotalIncome',
-    'Gets total money received over a date range.',
-    parameters: {
-      'startDate': Schema(SchemaType.string, description: 'Start date, format YYYY-MM-DD'),
-      'endDate': Schema(SchemaType.string, description: 'End date, format YYYY-MM-DD'),
-    },
-  );
-
-  static final FunctionDeclaration _listCategoriesFn = FunctionDeclaration(
-    'listCategories',
-    "Lists the exact valid category names, to map the user's wording to the right one.",
-    parameters: {},
-  );
-
-  static final FunctionDeclaration _getBudgetsFn = FunctionDeclaration(
-    'getBudgets',
-    "Gets this month's budgets: limit, amount spent so far, and amount left per category.",
-    parameters: {},
-  );
-
-  static final FunctionDeclaration _getBalancesFn = FunctionDeclaration(
-    'getBalances',
-    'Gets the latest known balance of each account (M-PESA, banks, cash, SACCO) and total debts.',
-    parameters: {},
-  );
-
-  static final FunctionDeclaration _getBillsFn = FunctionDeclaration(
-    'getBills',
-    "Gets the user's monthly bills with due date, amount and whether this month's one is paid.",
-    parameters: {},
-  );
-
-  static final FunctionDeclaration _getGoalsFn = FunctionDeclaration(
-    'getGoals',
-    'Gets savings goals with target, amount saved and the monthly amount needed to hit the deadline.',
-    parameters: {},
-  );
-
-  static const _systemInstructionText = '''
-You are RigiFlow's finance assistant. Answer questions about the user's spending, budgets, balances, bills and goals using only the tools provided — never invent numbers. Dates must be in YYYY-MM-DD format when calling tools. If a category name the user mentions doesn't exactly match a valid category, call listCategories first to find the right one. Always answer in KES. Keep answers short and conversational — 1-3 sentences unless more detail is clearly needed.
-''';
-
-  Future<Map<String, dynamic>> _handleFunctionCall(FunctionCall call) async {
-    switch (call.name) {
-      case 'getCategorySpend':
-        final category = call.args['category'] as String;
-        final start = DateTime.parse(call.args['startDate'] as String);
-        final end = DateTime.parse(call.args['endDate'] as String);
-        final totals = await _db.getCategoryTotals(start: start, end: end);
-        return {'category': category, 'total': totals[category] ?? 0.0, 'currency': 'KES'};
-
-      case 'getTotalSpend':
-        final start = DateTime.parse(call.args['startDate'] as String);
-        final end = DateTime.parse(call.args['endDate'] as String);
-        final totals = await _db.getCategoryTotals(start: start, end: end);
-        return {'total': totals.values.fold(0.0, (s, v) => s + v), 'currency': 'KES'};
-
-      case 'getTotalIncome':
-        final start = DateTime.parse(call.args['startDate'] as String);
-        final end = DateTime.parse(call.args['endDate'] as String);
+  late final List<AiTool> tools = [
+    AiTool(
+      name: 'getCategorySpend',
+      description: 'Total spent in one category between two dates.',
+      parameters: {
+        'type': 'object',
+        'properties': {
+          'category': {'type': 'string', 'description': 'Exact category name, e.g. "Food & Groceries"'},
+          ..._dates,
+        },
+        'required': ['category', 'startDate', 'endDate'],
+      },
+      run: (a) async {
+        final totals = await _db.getCategoryTotals(start: _d(a, 'startDate'), end: _end(a));
+        return {'category': a['category'], 'total': totals[a['category']] ?? 0.0, 'currency': 'KES'};
+      },
+    ),
+    AiTool(
+      name: 'getSpendByCategory',
+      description: 'Spending per category between two dates (excludes savings and transfers between own accounts).',
+      parameters: {'type': 'object', 'properties': _dates, 'required': ['startDate', 'endDate']},
+      run: (a) async {
+        final totals = await _db.getCategoryTotals(start: _d(a, 'startDate'), end: _end(a));
+        return {'byCategory': totals, 'total': totals.values.fold(0.0, (s, v) => s + v), 'currency': 'KES'};
+      },
+    ),
+    AiTool(
+      name: 'getTotalIncome',
+      description: 'Total money received between two dates.',
+      parameters: {'type': 'object', 'properties': _dates, 'required': ['startDate', 'endDate']},
+      run: (a) async {
         final totals = await _db.getCategoryTotals(
-            start: start, end: end, direction: TransactionDirection.moneyIn);
+            start: _d(a, 'startDate'), end: _end(a), direction: TransactionDirection.moneyIn);
         return {'total': totals.values.fold(0.0, (s, v) => s + v), 'currency': 'KES'};
-
-      case 'getBudgets':
+      },
+    ),
+    AiTool(
+      name: 'getMonthlyTotals',
+      description: 'Money in and money out for every month on record.',
+      parameters: {'type': 'object', 'properties': {}},
+      run: (_) async {
+        final months = await _db.getMonthlySummaries();
+        return {
+          'months': [for (final m in months) {'month': m.monthKey, 'in': m.totalIn, 'out': m.totalOut}],
+          'currency': 'KES',
+        };
+      },
+    ),
+    AiTool(
+      name: 'getBudgets',
+      description: "This month's budgets: limit, spent so far and amount left per category.",
+      parameters: {'type': 'object', 'properties': {}},
+      run: (_) async {
         final list = await BudgetsRepository().progress();
         return {
           'budgets': [
@@ -105,99 +82,38 @@ You are RigiFlow's finance assistant. Answer questions about the user's spending
           ],
           'currency': 'KES',
         };
-
-      case 'getBalances':
+      },
+    ),
+    AiTool(
+      name: 'getBalances',
+      description: 'Latest balance of each account from SMS (M-PESA, banks) and Fuliza owed.',
+      parameters: {'type': 'object', 'properties': {}},
+      run: (_) async {
         final accounts = await AccountsRepository().getAll();
-        final debt = await LoansRepository().totalOutstanding();
         return {
           'accounts': [
-            for (final a in accounts)
+            for (final a in accounts.where((a) => a.balance != null))
               {'name': a.name, 'balance': a.balance, 'asOf': a.balanceUpdatedAt?.toIso8601String().split('T')[0]}
           ],
-          'totalDebt': debt,
+          'fulizaAndLoansOwed': await LoansRepository().totalOutstanding(),
           'currency': 'KES',
         };
+      },
+    ),
+    AiTool(
+      name: 'listCategories',
+      description: 'The exact category names, to map the user\'s wording to the right one.',
+      parameters: {'type': 'object', 'properties': {}},
+      run: (_) async => {'categories': Categories.names},
+    ),
+  ];
 
-      case 'getBills':
-        final bills = await PayRepository().billStatuses();
-        return {
-          'bills': [
-            for (final b in bills)
-              {
-                'name': b.payee.name,
-                'amount': b.bill.amount,
-                'due': b.dueDate.toIso8601String().split('T')[0],
-                'status': b.state.name,
-              }
-          ],
-          'currency': 'KES',
-        };
+  static const _system = '''
+You are RigiFlow's finance assistant for someone in Kenya. Answer using only numbers returned by the tools; never invent figures. Use dates in YYYY-MM-DD when calling tools. If a category the user mentions doesn't match exactly, call listCategories first. Amounts are in KES. Keep answers short and conversational (1-3 sentences) unless more detail is clearly needed. Plain text, no Markdown.''';
 
-      case 'getGoals':
-        final goals = await GoalsRepository().progress();
-        return {
-          'goals': [
-            for (final g in goals)
-              {
-                'name': g.goal.name,
-                'target': g.goal.target,
-                'saved': g.current,
-                'monthlyNeeded': g.monthlyNeeded,
-              }
-          ],
-          'currency': 'KES',
-        };
-
-      case 'listCategories':
-        return {'categories': Categories.names};
-
-      default:
-        return {'error': 'Unknown function: ${call.name}'};
-    }
-  }
-
-  /// The agentic loop: send the question, execute any function calls the
-  /// model requests against the real local database, feed results back,
-  /// repeat until it returns a final text answer. Capped at 6 rounds so a
-  /// misbehaving model can't loop forever.
-  Future<String> ask(String question) => GeminiService().run((getModel) async {
-        final model = getModel(
-          tools: [
-            Tool.functionDeclarations([
-              _getCategorySpendFn,
-              _getTotalSpendFn,
-              _getTotalIncomeFn,
-              _listCategoriesFn,
-              _getBudgetsFn,
-              _getBalancesFn,
-              _getBillsFn,
-              _getGoalsFn,
-            ]),
-          ],
-          systemInstruction: Content.text(
-            '$_systemInstructionText\nToday\'s date is ${DateTime.now().toIso8601String().split('T')[0]}.',
-          ),
-        );
-
-        final chat = model.startChat();
-        var response = await chat.sendMessage(Content.text(question));
-
-        int rounds = 0;
-        while (response.functionCalls.isNotEmpty && rounds < 6) {
-          rounds++;
-          final functionResponses = <FunctionResponse>[];
-          for (final call in response.functionCalls) {
-            try {
-              functionResponses.add(FunctionResponse(call.name, await _handleFunctionCall(call)));
-            } catch (e) {
-              functionResponses.add(FunctionResponse(call.name, {'error': e.toString()}));
-            }
-          }
-          response = await chat.sendMessage(Content.functionResponses(functionResponses));
-        }
-
-        final answer = response.text?.trim() ?? '';
-        if (answer.isEmpty) throw GeminiException('Gemini sent back an empty answer. Try again.');
-        return answer;
-      });
+  Future<String> ask(String question) => _ai.complete(
+        question,
+        system: '$_system\nToday is ${DateTime.now().toIso8601String().split('T')[0]}.',
+        tools: tools,
+      );
 }

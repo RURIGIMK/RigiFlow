@@ -1,18 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../features/accounts/accounts_repository.dart';
 import '../features/budgets/budgets_repository.dart';
 import '../features/forecasting/forecasting_engine.dart';
 import '../features/forecasting/models/forecast_result.dart';
-import '../features/goals/goals_repository.dart';
 import '../features/ingestion/models/transaction_model.dart';
 import '../features/loans/loans_repository.dart';
-import '../features/pay/pay_models.dart';
-import '../features/pay/pay_repository.dart';
-import '../features/portfolio/database/cdsc_repository.dart';
-import '../features/portfolio/database/portfolio_db.dart';
-import '../features/portfolio/models/holding.dart';
-import '../features/portfolio/services/stock_price_service.dart';
 import '../features/transactions/database/transaction_db.dart';
 
 /// Bumped whenever local data changes (new SMS, edits, imports, cloud
@@ -139,83 +131,11 @@ final monthlySummariesProvider = FutureProvider((ref) async {
   return TransactionDatabase().getMonthlySummaries();
 });
 
-// ---------------- accounts, wealth ----------------
-
-final accountsProvider = FutureProvider<List<Account>>((ref) async {
-  ref.watch(dataVersionProvider);
-  return AccountsRepository().getAll();
-});
+// ---------------- debts ----------------
 
 final loansProvider = FutureProvider<List<Loan>>((ref) async {
   ref.watch(dataVersionProvider);
   return LoansRepository().getAll();
-});
-
-final holdingsProvider = FutureProvider<List<Holding>>((ref) async {
-  ref.watch(dataVersionProvider);
-  return PortfolioDatabase().getAllHoldings();
-});
-
-/// Live NSE quotes. Fetched on demand (Wealth tab, pull to refresh) and
-/// kept for the session, since the feed is rate-limited.
-final quotesProvider = FutureProvider<Map<String, double>>((ref) async {
-  final holdings = await ref.watch(holdingsProvider.future);
-  if (holdings.isEmpty) return {};
-  final quotes = await StockPriceService().fetchAllQuotes();
-  return {for (final q in quotes) q.tickerSymbol.toUpperCase(): q.price};
-});
-
-final cdscPendingProvider = FutureProvider<List<StoredCdscMovement>>((ref) async {
-  ref.watch(dataVersionProvider);
-  return CdscRepository().getAll(pendingOnly: true);
-});
-
-class NetWorth {
-  final double cash;
-  final double investments;
-  final double debt;
-  final bool investmentsAtCost;
-  const NetWorth({required this.cash, required this.investments, required this.debt, required this.investmentsAtCost});
-  double get total => cash + investments - debt;
-}
-
-final netWorthProvider = FutureProvider<NetWorth>((ref) async {
-  final accounts = await ref.watch(accountsProvider.future);
-  final loans = await ref.watch(loansProvider.future);
-  final holdings = await ref.watch(holdingsProvider.future);
-  final quotes = ref.watch(quotesProvider).valueOrNull ?? const {};
-
-  final cash = accounts.where((a) => a.includeInNetWorth).fold<double>(0, (s, a) => s + (a.balance ?? 0));
-  var atCost = false;
-  var inv = 0.0;
-  for (final h in holdings) {
-    final price = quotes[h.tickerSymbol.toUpperCase()];
-    if (price != null) {
-      inv += price * h.sharesOwned;
-    } else if (h.purchasePricePerShare != null) {
-      inv += h.purchasePricePerShare! * h.sharesOwned;
-      atCost = true;
-    }
-  }
-  final debt = loans.fold<double>(0, (s, l) => s + l.outstanding);
-  return NetWorth(cash: cash, investments: inv, debt: debt, investmentsAtCost: atCost);
-});
-
-// ---------------- pay ----------------
-
-final payeesProvider = FutureProvider<List<Payee>>((ref) async {
-  ref.watch(dataVersionProvider);
-  return PayRepository().getPayees();
-});
-
-final billStatusesProvider = FutureProvider<List<BillStatus>>((ref) async {
-  ref.watch(dataVersionProvider);
-  return PayRepository().billStatuses();
-});
-
-final payeeSuggestionsProvider = FutureProvider<List<PayeeSuggestion>>((ref) async {
-  ref.watch(dataVersionProvider);
-  return PayRepository().suggestions();
 });
 
 // ---------------- plans ----------------
@@ -225,7 +145,3 @@ final budgetProgressProvider = FutureProvider<List<BudgetProgress>>((ref) async 
   return BudgetsRepository().progress();
 });
 
-final goalProgressProvider = FutureProvider<List<GoalProgress>>((ref) async {
-  ref.watch(dataVersionProvider);
-  return GoalsRepository().progress();
-});

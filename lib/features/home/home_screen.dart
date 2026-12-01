@@ -5,21 +5,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/design/design.dart';
 import '../../core/providers.dart';
 import '../../core/settings/app_settings.dart';
-import '../activity/add_transaction_sheet.dart';
 import '../activity/transaction_detail_sheet.dart';
 import '../ai_agent/ask_screen.dart';
-import '../auth/auth_service.dart';
+import '../auth/auth_gate.dart';
 import '../budgets/budgets_repository.dart';
 import '../budgets/budgets_screen.dart';
-import '../loans/loans_screen.dart';
-import '../pay/pay_models.dart';
-import '../pay/pay_sheet.dart';
+import '../forecasting/models/forecast_result.dart';
+import '../insights/monthly_spending_list.dart';
 import '../settings/settings_screen.dart';
 import '../shell/app_shell.dart';
-import '../statements/import_screen.dart';
 
-/// Home answers three questions at a glance: what do I have, what's
-/// coming up, and how is this month going.
+/// Home answers: how much have I spent this month, where will I end up,
+/// and how does that compare with previous months.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -33,10 +30,9 @@ class HomeScreen extends ConsumerWidget {
           child: CustomScrollView(
             slivers: [
               const SliverToBoxAdapter(child: _Header()),
-              const SliverToBoxAdapter(child: _NetWorthHero()),
-              SliverToBoxAdapter(child: _QuickActions().animate().fadeIn(delay: 100.ms, duration: 300.ms)),
+              const SliverToBoxAdapter(child: _ThisMonth()),
               const SliverToBoxAdapter(child: _Alerts()),
-              const SliverToBoxAdapter(child: _MonthCard()),
+              const SliverToBoxAdapter(child: _MonthlySpending()),
               const SliverToBoxAdapter(child: _BudgetsPeek()),
               const SliverToBoxAdapter(child: _RecentActivity()),
               const SliverToBoxAdapter(child: Gap(Space.xxxl)),
@@ -54,7 +50,7 @@ class _Header extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.rf;
-    final user = AuthService().currentUser;
+    final user = ref.watch(authStateProvider).valueOrNull;
     final first = (user?.displayName?.trim().isNotEmpty ?? false) ? user!.displayName!.trim().split(' ').first : null;
     final hidden = ref.watch(hideAmountsProvider);
     final isViewer = ref.watch(settingsProvider.select((s) => s.isViewer));
@@ -76,6 +72,11 @@ class _Header extends ConsumerWidget {
                 ],
               ],
             ),
+          ),
+          IconButton(
+            tooltip: 'Ask RigiFlow',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AskScreen())),
+            icon: const Icon(Icons.auto_awesome_rounded),
           ),
           IconButton(
             tooltip: hidden ? 'Show amounts' : 'Hide amounts',
@@ -106,153 +107,14 @@ class _Header extends ConsumerWidget {
   }
 }
 
-class _NetWorthHero extends ConsumerWidget {
-  const _NetWorthHero();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.rf;
-    final worth = ref.watch(netWorthProvider);
-    final accounts = ref.watch(accountsProvider).valueOrNull ?? const [];
-    final withBalance = accounts.where((a) => a.balance != null).toList();
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, 0),
-      child: RFCard(
-        padding: const EdgeInsets.all(Space.xl),
-        onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.wealth,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [c.tint(c.brand, 0.22), c.surface, c.surface],
-          stops: const [0, 0.55, 1],
-        ),
-        child: worth.when(
-          loading: () => const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Skeleton(height: 12, width: 80),
-            Gap(Space.md),
-            Skeleton(height: 36, width: 200),
-          ]),
-          error: (e, _) => Text('$e'),
-          data: (w) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Text('NET WORTH', style: context.text.labelSmall),
-                const Spacer(),
-                Icon(Icons.chevron_right_rounded, color: c.textTertiary, size: 20),
-              ]),
-              const Gap(Space.sm),
-              AnimatedMoney(w.total, size: 36),
-              const Gap(Space.md),
-              Wrap(spacing: Space.lg, runSpacing: Space.xs, children: [
-                _Figure(label: 'Cash', amount: w.cash, color: c.income),
-                if (w.investments > 0) _Figure(label: 'Invested', amount: w.investments, color: c.savings),
-                if (w.debt > 0) _Figure(label: 'Owed', amount: w.debt, color: c.expense),
-              ]),
-              if (withBalance.isNotEmpty) ...[
-                const Gap(Space.lg),
-                SizedBox(
-                  height: 34,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: withBalance.length,
-                    separatorBuilder: (_, __) => const Gap(Space.sm),
-                    itemBuilder: (_, i) {
-                      final a = withBalance[i];
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: Space.md),
-                        decoration: BoxDecoration(
-                          color: c.surfaceHigh,
-                          borderRadius: BorderRadius.circular(Radii.pill),
-                        ),
-                        alignment: Alignment.center,
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Text('${a.name}  ', style: context.text.labelMedium),
-                          MoneyText(a.balance!, size: 12.5),
-                        ]),
-                      );
-                    },
-                  ),
-                ),
-              ] else ...[
-                const Gap(Space.md),
-                Text('Balances appear here as M-PESA and bank messages arrive.', style: context.text.bodySmall),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.06, end: 0, curve: Motion.curve);
-  }
-}
-
-class _Figure extends StatelessWidget {
-  final String label;
-  final double amount;
-  final Color color;
-  const _Figure({required this.label, required this.amount, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-      const Gap(6),
-      Text('$label ', style: context.text.bodySmall),
-      MoneyText(amount, size: 13, compact: true),
-    ]);
-  }
-}
-
-class _QuickActions extends ConsumerWidget {
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.rf;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.page, Space.xl, Space.page, 0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          QuickAction(
-            icon: Icons.send_rounded,
-            label: 'Pay',
-            onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.pay,
-          ),
-          QuickAction(
-            icon: Icons.add_rounded,
-            label: 'Add cash',
-            color: c.savings,
-            onTap: () => showAddTransactionSheet(context),
-          ),
-          QuickAction(
-            icon: Icons.upload_file_rounded,
-            label: 'Import',
-            color: c.info,
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ImportScreen())),
-          ),
-          QuickAction(
-            icon: Icons.auto_awesome_rounded,
-            label: 'Ask',
-            color: c.warning,
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AskScreen())),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Things that need you: bills due or overdue, budgets running hot,
-/// Fuliza outstanding, sync problems.
+/// Things that need you: budgets running hot, Fuliza outstanding,
+/// sync problems.
 class _Alerts extends ConsumerWidget {
   const _Alerts();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.rf;
-    final bills = (ref.watch(billStatusesProvider).valueOrNull ?? const [])
-        .where((b) => b.state == BillState.overdue || b.state == BillState.dueSoon)
-        .toList();
     final budgets = (ref.watch(budgetProgressProvider).valueOrNull ?? const [])
         .where((b) => b.level != BudgetLevel.ok)
         .toList();
@@ -266,18 +128,6 @@ class _Alerts extends ConsumerWidget {
           color: c.danger,
           title: 'Can\'t reach synced data',
           subtitle: 'Check that the owner added you as a viewer.',
-        ),
-      for (final b in bills)
-        _AlertTile(
-          icon: b.state == BillState.overdue ? Icons.error_rounded : Icons.event_rounded,
-          color: b.state == BillState.overdue ? c.danger : c.warning,
-          title: b.payee.name,
-          subtitle: b.state == BillState.overdue
-              ? 'Overdue since ${Fmt.shortDate(b.dueDate)}'
-              : 'Due ${Fmt.relativeDays(b.daysUntilDue(DateTime.now()))}',
-          amount: b.bill.amount,
-          actionLabel: 'Pay',
-          onAction: () => showPaySheet(context, payee: b.payee, bill: b.bill),
         ),
       for (final b in budgets)
         _AlertTile(
@@ -296,7 +146,6 @@ class _Alerts extends ConsumerWidget {
           title: 'Fuliza outstanding',
           subtitle: l.dueDate == null ? 'Repaid automatically from M-PESA' : 'Due ${Fmt.shortDate(l.dueDate!)}',
           amount: l.outstanding,
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LoansScreen())),
         ),
     ];
     if (items.isEmpty) return const SizedBox.shrink();
@@ -324,8 +173,6 @@ class _AlertTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final double? amount;
-  final String? actionLabel;
-  final VoidCallback? onAction;
   final VoidCallback? onTap;
 
   const _AlertTile({
@@ -334,15 +181,13 @@ class _AlertTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.amount,
-    this.actionLabel,
-    this.onAction,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: onTap ?? onAction,
+      onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
         child: Row(children: [
@@ -355,70 +200,130 @@ class _AlertTile extends StatelessWidget {
             ]),
           ),
           if (amount != null) ...[const Gap(Space.sm), MoneyText(amount!, size: 14)],
-          if (actionLabel != null) ...[
-            const Gap(Space.sm),
-            FilledButton(
-              onPressed: onAction,
-              style: FilledButton.styleFrom(minimumSize: const Size(56, 36), padding: const EdgeInsets.symmetric(horizontal: 14)),
-              child: Text(actionLabel!),
-            ),
-          ],
         ]),
       ),
     );
   }
 }
 
-class _MonthCard extends ConsumerWidget {
-  const _MonthCard();
+/// This month so far and where it's heading, from the forecasting
+/// model (it picks whichever method best predicted your past months).
+class _ThisMonth extends ConsumerWidget {
+  const _ThisMonth();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.rf;
     final snap = ref.watch(monthSnapshotProvider);
+    final budgets = ref.watch(budgetProgressProvider).valueOrNull ?? const [];
+    final budgetTotal = budgets.fold<double>(0, (s, b) => s + b.budget.monthlyLimit);
+    void open() => ref.read(shellTabProvider.notifier).state = ShellTab.insights;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, 0),
+      child: RFCard(
+        padding: const EdgeInsets.all(Space.xl),
+        onTap: open,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [c.tint(c.brand, 0.22), c.surface, c.surface],
+          stops: const [0, 0.55, 1],
+        ),
+        child: snap.when(
+          loading: () => const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Skeleton(height: 12, width: 120),
+            Gap(Space.md),
+            Skeleton(height: 36, width: 200),
+            Gap(Space.lg),
+            Skeleton(height: 120),
+          ]),
+          error: (e, _) => Text('$e'),
+          data: (m) {
+            final p = m.projection;
+            final change = m.changeVsLastMonth;
+            final up = (change ?? 0) > 0;
+            final hasForecast = m.spent > 0;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('SPENT IN ${Fmt.month(m.now).toUpperCase()}', style: context.text.labelSmall),
+              const Gap(Space.sm),
+              Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                Expanded(child: AnimatedMoney(m.spent, size: 34)),
+                if (change != null)
+                  StatusPill(
+                    '${up ? '▲' : '▼'} ${Fmt.percent(change.abs())} vs last month',
+                    color: up ? c.expense : c.income,
+                  ),
+              ]),
+              const Gap(Space.lg),
+              if (hasForecast) ...[
+                Row(children: [
+                  Icon(Icons.auto_graph_rounded, size: 18, color: c.brand),
+                  const Gap(Space.xs),
+                  Text('Forecast for the month', style: context.text.titleSmall),
+                ]),
+                const Gap(Space.xxs),
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  MoneyText(p.projectedTotal, size: 22, weight: FontWeight.w700, color: c.brand),
+                  const Gap(Space.sm),
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text('likely ${Fmt.kes(p.confidenceLower)} – ${Fmt.kes(p.confidenceUpper)}',
+                          style: context.text.bodySmall),
+                    ),
+                  ),
+                ]),
+                const Gap(Space.md),
+                ForecastChart(
+                  cumulative: m.cumulative,
+                  daysInMonth: m.daysInMonth,
+                  projected: p.projectedTotal,
+                  lower: p.confidenceLower,
+                  upper: p.confidenceUpper,
+                  budget: budgetTotal > 0 ? budgetTotal : null,
+                  height: 130,
+                ),
+                const Gap(Space.xs),
+                Text(
+                  p.backtestErrorPercent == null
+                      ? 'Gets sharper as more months of history build up.'
+                      : 'Tested on your past months: usually within ${p.backtestErrorPercent!.toStringAsFixed(0)}%.',
+                  style: context.text.bodySmall?.copyWith(color: c.textTertiary),
+                ),
+              ] else
+                Text('Your forecast appears after your first spend this month.', style: context.text.bodySmall),
+              const Gap(Space.lg),
+              Row(children: [
+                Expanded(child: _MiniStat(label: 'Received', amount: m.income, color: c.income)),
+                Expanded(child: _MiniStat(label: 'Net', amount: m.net, color: m.net >= 0 ? c.income : c.expense)),
+                Expanded(child: _MiniStat(label: 'Fees paid', amount: m.fees, color: c.textTertiary)),
+              ]),
+            ]);
+          },
+        ),
+      ),
+    ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.06, end: 0, curve: Motion.curve);
+  }
+}
+
+/// Spending per month, newest first, so months are easy to compare.
+class _MonthlySpending extends ConsumerWidget {
+  const _MonthlySpending();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final all = ref.watch(monthlySummariesProvider).valueOrNull ?? const <MonthlySummary>[];
+    if (all.isEmpty) return const SizedBox.shrink();
+    final recent = all.reversed.take(6).toList();
     return Column(children: [
       SectionHeader(
-        Fmt.month(DateTime.now()),
-        actionLabel: 'Insights',
+        'Spending by month',
+        actionLabel: all.length > 6 ? 'See all' : null,
         onAction: () => ref.read(shellTabProvider.notifier).state = ShellTab.insights,
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.page),
-        child: RFCard(
-          onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.insights,
-          child: snap.when(
-            loading: () => const SizedBox(height: 140, child: Center(child: CircularProgressIndicator())),
-            error: (e, _) => Text('$e'),
-            data: (m) {
-              final change = m.changeVsLastMonth;
-              final up = (change ?? 0) > 0;
-              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Spent so far', style: context.text.bodySmall),
-                      const Gap(Space.xs),
-                      MoneyText(m.spent, size: 26, weight: FontWeight.w700),
-                    ]),
-                  ),
-                  if (change != null)
-                    StatusPill(
-                      '${up ? '▲' : '▼'} ${Fmt.percent(change.abs())} vs last month',
-                      color: up ? c.expense : c.income,
-                    ),
-                ]),
-                const Gap(Space.lg),
-                Sparkline(values: m.cumulative.isEmpty ? [0, 0] : [0, ...m.cumulative], height: 56),
-                const Gap(Space.lg),
-                Row(children: [
-                  Expanded(child: _MiniStat(label: 'Income', amount: m.income, color: c.income)),
-                  Expanded(child: _MiniStat(label: 'Projected', amount: m.projection.projectedTotal, color: c.brand)),
-                  Expanded(child: _MiniStat(label: 'Fees paid', amount: m.fees, color: c.textTertiary)),
-                ]),
-              ]);
-            },
-          ),
-        ),
+        child: RFCard(child: MonthlySpendingList(months: recent)),
       ),
     ]);
   }
@@ -506,7 +411,7 @@ class _RecentActivity extends ConsumerWidget {
                 compact: true,
                 icon: Icons.receipt_long_rounded,
                 title: 'No transactions yet',
-                message: 'They appear here as M-PESA and bank SMS arrive, or import a statement.',
+                message: 'They appear here as M-PESA and bank SMS arrive.',
               )
             : Column(
                 children: [
