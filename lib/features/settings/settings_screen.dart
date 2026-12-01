@@ -15,6 +15,7 @@ import '../ingestion/models/transaction_model.dart';
 import '../shell/app_lock.dart';
 import '../shell/app_shell.dart';
 import '../statements/import_screen.dart';
+import 'ai_check_sheet.dart';
 import '../sync/firestore_sync_service.dart';
 import '../transactions/database/transaction_db.dart';
 
@@ -115,6 +116,13 @@ class SettingsScreen extends ConsumerWidget {
             title: 'Export to CSV',
             subtitle: 'Every transaction, for Excel or Sheets',
             onTap: () => _export(context),
+          ),
+          RFListRow(
+            icon: Icons.auto_awesome_rounded,
+            iconColor: c.brand,
+            title: 'Check AI connection',
+            subtitle: 'Find out why Insights or Ask can\'t reach Gemini',
+            onTap: () => showAiCheck(context),
           ),
           if (s.isHost)
             RFListRow(

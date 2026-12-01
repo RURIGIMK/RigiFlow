@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/design/design.dart';
 import '../insights/insights_screen.dart' show plainText;
+import '../settings/ai_check_sheet.dart';
 import 'finance_agent.dart';
 import 'gemini_service.dart';
 
@@ -56,7 +57,7 @@ class _AskScreenState extends State<AskScreen> {
       final a = await _agent.ask(q);
       if (mounted) setState(() => _messages.add(_Msg(plainText(a))));
     } catch (e) {
-      final msg = e is GeminiException ? e.message : 'I couldn\'t answer that just now. Check your connection and try again.';
+      final msg = e is GeminiException ? e.message : GeminiService.describe(e);
       if (mounted) setState(() => _messages.add(_Msg(msg, error: true)));
     } finally {
       if (mounted) setState(() => _thinking = false);
@@ -76,7 +77,13 @@ class _AskScreenState extends State<AskScreen> {
   Widget build(BuildContext context) {
     final c = context.rf;
     return Scaffold(
-      appBar: AppBar(title: const Text('Ask RigiFlow')),
+      appBar: AppBar(title: const Text('Ask RigiFlow'), actions: [
+        IconButton(
+          tooltip: 'Check AI connection',
+          icon: const Icon(Icons.health_and_safety_outlined),
+          onPressed: () => showAiCheck(context),
+        ),
+      ]),
       body: Column(children: [
         Expanded(
           child: _messages.isEmpty
