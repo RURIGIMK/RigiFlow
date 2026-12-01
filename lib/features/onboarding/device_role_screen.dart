@@ -83,14 +83,14 @@ class _RoleCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.textMuted.withOpacity(0.1)),
+          border: Border.all(color: AppColors.textMuted.withValues(alpha: 0.1)),
         ),
         child: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.flow.withOpacity(0.12),
+                color: AppColors.flow.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
               child: Icon(icon, color: AppColors.flow),

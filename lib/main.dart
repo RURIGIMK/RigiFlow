@@ -1,48 +1,37 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'firebase_options.dart';
-import 'core/theme.dart';
-import 'features/auth/auth_gate.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
-GlobalKey<ScaffoldMessengerState>();
+import 'app.dart';
+import 'core/settings/app_settings.dart';
+import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  await dotenv.load(fileName: '.env');
+  // .env holds optional keys (RAPIDAPI_KEY). A missing or empty file must
+  // not stop the app from starting.
+  try {
+    await dotenv.load(fileName: '.env', isOptional: true);
+  } catch (_) {}
 
+  // Debug builds use the debug provider (register the token printed in
+  // logcat in the Firebase console). Release builds use Play Integrity,
+  // which works for sideloaded APKs too once the app's SHA-256 is added
+  // to the Firebase project.
   await FirebaseAppCheck.instance.activate(
-    androidProvider: AndroidProvider.debug,
+    androidProvider: kReleaseMode ? AndroidProvider.playIntegrity : AndroidProvider.debug,
+    appleProvider: kReleaseMode ? AppleProvider.appAttest : AppleProvider.debug,
   );
 
-  runApp(const RigiFlowApp());
-}
-
-class RigiFlowApp extends StatelessWidget {
-  const RigiFlowApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'RigiFlow',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark,
-      scaffoldMessengerKey: rootScaffoldMessengerKey,
-      locale: const Locale('en', 'GB'),
-      supportedLocales: const [Locale('en', 'GB')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      home: const AuthGate(),
-    );
-  }
+  final prefs = await SharedPreferences.getInstance();
+  runApp(ProviderScope(
+    overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    child: const RigiFlowApp(),
+  ));
 }

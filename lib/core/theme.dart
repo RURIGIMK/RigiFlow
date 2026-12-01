@@ -1,69 +1,24 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import 'design/app_theme.dart';
+import 'design/tokens.dart';
+
+/// Legacy constants used by the sign-in and onboarding screens, which
+/// always render in the dark brand theme (see [AppTheme.dark]). New code
+/// uses `context.rf` from `design/tokens.dart` instead.
 class AppColors {
-  static const ink = Color(0xFF12172B);
-  static const surface = Color(0xFF1C2340);
-  static const flow = Color(0xFF00D9A3);
-  static const alert = Color(0xFFFF6B5C);
-  static const textPrimary = Color(0xFFF5F7FA);
-  static const textMuted = Color(0xFF8A93B8);
+  static const ink = Color(0xFF0A0E17);
+  static const surface = Color(0xFF111725);
+  static const flow = Color(0xFF1FE0A5);
+  static const alert = Color(0xFFFF5D5D);
+  static const textPrimary = Color(0xFFF3F5FA);
+  static const textMuted = Color(0xFF9BA5C0);
 }
 
 class AppTheme {
-  static ThemeData get dark {
-    final base = ThemeData.dark(useMaterial3: true);
-
-    return base.copyWith(
-      scaffoldBackgroundColor: AppColors.ink,
-      colorScheme: base.colorScheme.copyWith(
-        primary: AppColors.flow,
-        surface: AppColors.surface,
-        error: AppColors.alert,
-      ),
-      textTheme: TextTheme(
-        displayLarge: GoogleFonts.spaceGrotesk(
-          fontSize: 32,
-          fontWeight: FontWeight.w600,
-          color: AppColors.textPrimary,
-        ),
-        headlineMedium: GoogleFonts.spaceGrotesk(
-          fontSize: 24,
-          fontWeight: FontWeight.w600,
-          color: AppColors.textPrimary,
-        ),
-        bodyLarge: GoogleFonts.inter(fontSize: 16, color: AppColors.textPrimary),
-        bodyMedium: GoogleFonts.inter(fontSize: 14, color: AppColors.textMuted),
-        labelLarge: GoogleFonts.jetBrainsMono(
-          fontSize: 15,
-          fontWeight: FontWeight.w500,
-          color: AppColors.textPrimary,
-        ),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.flow,
-          foregroundColor: AppColors.ink,
-          minimumSize: const Size(double.infinity, 52),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          textStyle: GoogleFonts.inter(fontWeight: FontWeight.w600),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.textPrimary,
-          minimumSize: const Size(double.infinity, 52),
-          side: const BorderSide(color: AppColors.textMuted),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        ),
-      ),
-    );
-  }
+  static ThemeData get dark => RFTheme.build(Brightness.dark);
+  static ThemeData get light => RFTheme.build(Brightness.light);
 
   static TextStyle amountStyle({double size = 28, Color? color}) =>
-      GoogleFonts.jetBrainsMono(
-        fontSize: size,
-        fontWeight: FontWeight.w600,
-        color: color ?? AppColors.textPrimary,
-      );
+      RFTheme.money(size, color: color ?? RFColors.dark.textPrimary);
 }

@@ -71,7 +71,14 @@ class SmsListenerService {
 
   Future<SmsPermissionState> requestPermissions() async => _mapStatus(await ph.Permission.sms.request());
 
-  Future<SmsPermissionState> checkPermissionStatus() async => _mapStatus(await ph.Permission.sms.status);
+  Future<SmsPermissionState> checkPermissionStatus() async {
+    try {
+      return _mapStatus(await ph.Permission.sms.status);
+    } catch (_) {
+      // No permission plugin on this platform (iOS, desktop, tests).
+      return SmsPermissionState.denied;
+    }
+  }
 
   SmsPermissionState _mapStatus(ph.PermissionStatus status) {
     if (status.isGranted) return SmsPermissionState.granted;
