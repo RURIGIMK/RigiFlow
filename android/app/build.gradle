@@ -45,3 +45,9 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // AppCompat launch theme: required by local_auth's biometric prompt
+    // (FlutterFragmentActivity) on Android 8 and below.
+    implementation "androidx.appcompat:appcompat:1.6.1"
+}

@@ -182,12 +182,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 20),
                   Row(
                     children: [
-                      Expanded(child: Divider(color: AppColors.textMuted.withOpacity(0.3))),
+                      Expanded(child: Divider(color: AppColors.textMuted.withValues(alpha: 0.3))),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: Text('or', style: Theme.of(context).textTheme.bodyMedium),
                       ),
-                      Expanded(child: Divider(color: AppColors.textMuted.withOpacity(0.3))),
+                      Expanded(child: Divider(color: AppColors.textMuted.withValues(alpha: 0.3))),
                     ],
                   ),
                   const SizedBox(height: 20),

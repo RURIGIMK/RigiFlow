@@ -1,32 +1,38 @@
 import 'dart:async';
-import 'package:telephony/telephony.dart';
+
+import 'package:another_telephony/telephony.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'parsing/sms_parser.dart';
-import 'parsing/parser_patterns.dart';
-import '../transactions/database/transaction_db.dart';
-import '../ingestion/models/transaction_model.dart';
-import '../sync/firestore_sync_service.dart';
 
+import '../../firebase_options.dart';
+import '../sync/firestore_sync_service.dart';
+import 'ingestion_pipeline.dart';
+import 'models/transaction_model.dart';
+import 'parsing/parse_result.dart';
+import 'parsing/parser_patterns.dart';
+import 'parsing/sms_parser.dart';
+
+/// Runs in a fresh background isolate when an SMS arrives while the app
+/// is closed. Firebase must be initialised again here before the cloud
+/// sink can write; if that fails the transaction is still saved locally
+/// and goes up on the next "Sync now" or batch sync.
 @pragma('vm:entry-point')
-void backgroundMessageHandler(SmsMessage message) async {
-  final db = TransactionDatabase();
-  final parsed = SmsParser.parse(
+Future<void> backgroundMessageHandler(SmsMessage message) async {
+  try {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    }
+    if (await SmsListenerService.isHostDevice()) {
+      IngestionPipeline.cloudSink = FirestoreSyncService().syncTransactionsBatch;
+    }
+  } catch (_) {}
+
+  await IngestionPipeline().ingestSms(
     sender: message.address ?? '',
     body: message.body ?? '',
-    receivedAt: DateTime.fromMillisecondsSinceEpoch(
-      message.date ?? DateTime.now().millisecondsSinceEpoch,
-    ),
+    receivedAt: DateTime.fromMillisecondsSinceEpoch(message.date ?? DateTime.now().millisecondsSinceEpoch),
   );
-  if (parsed != null) {
-    final savedTx = await db.insertTransaction(parsed);
-    // Best-effort — if this fails while backgrounded, the transaction
-    // is still safe locally and will sync on the next foreground event.
-    try {
-      await FirestoreSyncService().syncTransaction(savedTx);
-    } catch (_) {}
-  }
-  await db.close();
 }
 
 class ImportProgress {
@@ -39,37 +45,39 @@ class ImportProgress {
 
 enum SmsPermissionState { granted, denied, permanentlyDenied }
 
+/// Reads M-PESA, bank and CDSC SMS on the host phone. Parsing and
+/// everything after it lives in [IngestionPipeline].
 class SmsListenerService {
   static final SmsListenerService _instance = SmsListenerService._internal();
   factory SmsListenerService() => _instance;
   SmsListenerService._internal();
 
   final Telephony _telephony = Telephony.instance;
-  final _transactionStreamController = StreamController<TransactionModel>.broadcast();
   bool _isListening = false;
   bool _isImporting = false;
 
   static const int _maxMessagesToScan = 20000;
   static const Duration _importTimeBudget = Duration(seconds: 90);
 
-  Stream<TransactionModel> get newTransactions => _transactionStreamController.stream;
+  /// Transactions saved while the app is open.
+  Stream<TransactionModel> get newTransactions => IngestionPipeline.events
+      .where((e) => e.transaction != null && e.isNew)
+      .map((e) => e.transaction!);
 
-  Future<bool> _isHostDevice() async {
+  static Future<bool> isHostDevice() async {
     final prefs = await SharedPreferences.getInstance();
-    final role = prefs.getString('device_role');
-    // ignore: avoid_print
-    print('[FirestoreSync] device_role = $role');
-    return role == 'host';
+    return prefs.getString('device_role') == 'host';
   }
 
-  Future<SmsPermissionState> requestPermissions() async {
-    final status = await ph.Permission.sms.request();
-    return _mapStatus(status);
-  }
+  Future<SmsPermissionState> requestPermissions() async => _mapStatus(await ph.Permission.sms.request());
 
   Future<SmsPermissionState> checkPermissionStatus() async {
-    final status = await ph.Permission.sms.status;
-    return _mapStatus(status);
+    try {
+      return _mapStatus(await ph.Permission.sms.status);
+    } catch (_) {
+      // No permission plugin on this platform (iOS, desktop, tests).
+      return SmsPermissionState.denied;
+    }
   }
 
   SmsPermissionState _mapStatus(ph.PermissionStatus status) {
@@ -81,41 +89,29 @@ class SmsListenerService {
   Future<bool> requestBatteryOptimizationExemption() async {
     final status = await ph.Permission.ignoreBatteryOptimizations.status;
     if (status.isGranted) return true;
-    final result = await ph.Permission.ignoreBatteryOptimizations.request();
-    return result.isGranted;
+    return (await ph.Permission.ignoreBatteryOptimizations.request()).isGranted;
   }
 
   void startListening() {
     if (_isListening) return;
     _isListening = true;
-
     _telephony.listenIncomingSms(
-      onNewMessage: (SmsMessage message) async {
-        final parsed = SmsParser.parse(
+      onNewMessage: (SmsMessage message) {
+        IngestionPipeline().ingestSms(
           sender: message.address ?? '',
           body: message.body ?? '',
-          receivedAt: DateTime.fromMillisecondsSinceEpoch(
-            message.date ?? DateTime.now().millisecondsSinceEpoch,
-          ),
+          receivedAt: DateTime.fromMillisecondsSinceEpoch(message.date ?? DateTime.now().millisecondsSinceEpoch),
         );
-        if (parsed != null) {
-          final savedTx = await TransactionDatabase().insertTransaction(parsed);
-          _transactionStreamController.add(savedTx);
-          if (await _isHostDevice()) {
-            FirestoreSyncService().syncTransaction(savedTx); // fire-and-forget, best-effort
-          }
-        }
       },
       onBackgroundMessage: backgroundMessageHandler,
     );
   }
 
-  Future<int> importExistingInbox({
-    void Function(ImportProgress progress)? onProgress,
-  }) async {
+  /// Scans the existing inbox once (newest first, capped by count and
+  /// time) and saves anything financial. Returns how many were new.
+  Future<int> importExistingInbox({void Function(ImportProgress progress)? onProgress}) async {
     if (_isImporting) return 0;
     _isImporting = true;
-
     try {
       final messages = await _telephony.getInboxSms(
         columns: [SmsColumn.ADDRESS, SmsColumn.BODY, SmsColumn.DATE],
@@ -123,58 +119,33 @@ class SmsListenerService {
       );
 
       final total = messages.length;
-      int scanned = 0;
-      int matched = 0;
+      var scanned = 0;
+      var matched = 0;
       final stopwatch = Stopwatch()..start();
-      final List<TransactionModel> toImport = [];
+      final results = <ParseResult>[];
 
       for (final message in messages) {
         scanned++;
-        if (scanned > _maxMessagesToScan) break;
-        if (stopwatch.elapsed > _importTimeBudget) break;
-
-        try {
-          final sender = message.address ?? '';
-          final normalizedSender = sender.toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
-
-          bool isFinancial = false;
-          for (var k in ParserPatterns.knownSenders) {
-            if (normalizedSender.contains(k.replaceAll(RegExp(r'[\s-]'), ''))) {
-              isFinancial = true;
-              break;
-            }
+        if (scanned > _maxMessagesToScan || stopwatch.elapsed > _importTimeBudget) break;
+        final sender = message.address ?? '';
+        if (ParserPatterns.isKnownSender(sender)) {
+          final r = SmsParser.parseAll(
+            sender: sender,
+            body: message.body ?? '',
+            receivedAt: DateTime.fromMillisecondsSinceEpoch(message.date ?? 0),
+          );
+          if (!r.isEmpty) {
+            results.add(r);
+            if (r.transaction != null) matched++;
           }
-
-          if (isFinancial) {
-            final parsed = SmsParser.parse(
-              sender: sender,
-              body: message.body ?? '',
-              receivedAt: DateTime.fromMillisecondsSinceEpoch(message.date ?? 0),
-            );
-            if (parsed != null) {
-              toImport.add(parsed);
-              matched++;
-            }
-          }
-        } catch (_) {
-          continue;
         }
-
-        if (scanned % 25 == 0) {
+        if (scanned % 50 == 0) {
           onProgress?.call(ImportProgress(scanned: scanned, total: total, matched: matched));
-          await Future.delayed(Duration.zero);
+          await Future<void>.delayed(Duration.zero);
         }
       }
-
       onProgress?.call(ImportProgress(scanned: scanned, total: total, matched: matched));
-
-      if (toImport.isNotEmpty) {
-        await TransactionDatabase().insertTransactionsBatch(toImport);
-        if (await _isHostDevice()) {
-          FirestoreSyncService().syncTransactionsBatch(toImport); // fire-and-forget
-        }
-      }
-      return matched;
+      return IngestionPipeline().ingestBatch(results);
     } finally {
       _isImporting = false;
     }

@@ -1,70 +1,79 @@
 # RigiFlow
 
-A Flutter mobile application exploring secure authentication, cloud backed workflows, local persistence, notifications, and AI enabled features.
+A personal finance app for Kenya, built with Flutter. RigiFlow reads M-PESA and bank SMS on your phone, turns them into a clean ledger, and gives you one place to see, pay and plan your money.
 
-## Overview
+## What it does
 
-RigiFlow is a mobile focused project built with Flutter and Dart. The application combines Firebase services with local device storage to explore how a modern mobile application can support authenticated users, cloud data, offline friendly persistence, and intelligent features.
+**Track**
+- Reads M-PESA (send, paybill, till, Pochi, withdrawals, airtime, reversals, Fuliza) and SMS from Equity, KCB, Co-op, NCBA, Stanbic, Absa, I&M, DTB, Family and Standard Chartered.
+- Keeps account balances current from the "New balance" line in each message.
+- Spots transfers between your own accounts (for example M-PESA to Equity) so they don't count as spending.
+- Imports history: M-PESA statement PDFs (password supported), bank CSV exports, or a rescan of the SMS inbox. Everything is de-duplicated.
+- Learns your categories: re-categorise one transaction and future ones from that payee follow.
+- Logs CDSC share movement SMS so you can apply them to your NSE holdings.
 
-## Engineering Highlights
+**Pay**
+- Saved payees (Paybill, Till, Pochi, phone) and monthly bills with due dates.
+- "Pay" copies the details and opens the M-PESA app (or dials `*334#`). You confirm with your PIN in M-PESA; RigiFlow never moves money itself.
+- The confirmation SMS is matched back to the payment, so bills mark themselves paid.
+- Suggests payees from people and businesses you pay often, and flags monthly patterns as bills.
 
-- Firebase Authentication with Google and Apple sign in support
-- Cloud Firestore for application data
-- Firebase App Check integration
-- Firebase AI integration for AI enabled workflows
-- SQLite for local persistence
-- Shared preferences for lightweight local state
-- Permission handling and device capabilities
-- Telephony related functionality
-- Localisation support
-- Reusable application theming and feature based organisation
+**Plan**
+- Net worth across M-PESA, banks, cash, SACCOs, NSE shares and debts.
+- Month forecast with a confidence band, back-tested on your own history.
+- Budgets with a pace marker, suggested limits from your 3-month average, and a daily allowance.
+- Savings goals, Fuliza and loan tracking (including how much Fuliza fees have cost you).
+- Ask RigiFlow: a chat assistant that answers from your own data through tool calls, and an AI summary of your week or month. Only totals are sent to Gemini.
 
-## Technology
-
-| Area | Technologies |
-| --- | --- |
-| Mobile | Flutter, Dart |
-| Authentication | Firebase Auth, Google Sign In, Sign in with Apple |
-| Cloud data | Cloud Firestore |
-| AI | Firebase AI |
-| Local data | SQLite, Shared Preferences |
-| Device services | Permission Handler, Telephony |
-| Networking | HTTP |
-| UI | Material Design, Google Fonts, Flutter Animate |
+**Share and protect**
+- Household view: your main phone syncs to your private Firestore space; a second device or a family member you add can view it read-only.
+- App lock with fingerprint, face or PIN, hide-amounts mode, CSV export, and delete local or cloud data at any time.
+- Dark-first design system with a full light theme.
 
 ## Architecture
 
-The project is organised around application core services and feature areas. The entry point initialises Firebase, environment configuration, App Check, localisation, theming, and the authentication gate before presenting the application.
+```
+lib/
+  core/
+    database/       AppDatabase: one SQLite file, versioned migrations (schema v3)
+    design/         tokens, theme, and shared components (cards, charts, money text)
+    settings/       per-device preferences (Riverpod StateNotifier)
+    providers.dart  read models for every screen, refreshed by bumpData()
+  features/
+    ingestion/      SMS parsers, IngestionPipeline (shared by live SMS, background
+                    isolate, inbox import, statements and manual entry)
+    pay/            payees, bills, payment intents and the matcher
+    accounts/ loans/ budgets/ goals/ portfolio/
+    statements/     M-PESA PDF and bank CSV import
+    sync/           Firestore writer, viewer mirror and household grants
+    home/ activity/ wealth/ insights/ settings/ shell/
+```
 
-This structure keeps authentication and application startup concerns separate from individual feature implementations and provides a foundation for extending the mobile application without putting all logic into a single entry point.
+State is managed with Riverpod. Every write goes through a repository, and then `ref.bumpData()` refreshes the providers that read it. Viewer devices mirror Firestore into the same local database, so every screen works the same on both.
 
-## Configuration
+## Setup
 
-Environment specific values should be kept outside source control. The application expects a local `.env` file during development. Do not commit credentials, API keys, or other secrets.
+1. Install Flutter 3.27 (Dart 3.6) and run `flutter pub get`.
+2. Configure Firebase for Android (`flutterfire configure`). `lib/firebase_options.dart` is generated.
+3. Deploy the security rules and indexes:
+   ```bash
+   firebase deploy --only firestore:rules,firestore:indexes
+   ```
+4. App Check: debug builds use the debug provider (register the token printed in logcat). Release builds use Play Integrity; add your release keystore's SHA-256 to the Firebase Android app. This works for sideloaded APKs too, so you don't need a Play Store listing.
+5. Optional: copy `.env.example` to `.env` and add `RAPIDAPI_KEY` for live NSE prices. The app runs without it.
+6. `flutter run` on an Android phone. SMS reading is Android only.
 
-## Getting Started
-
-1. Install Flutter and the Dart SDK.
-2. Clone the repository.
-3. Configure the Firebase project for the platforms you intend to run.
-4. Create the required local environment configuration.
-5. Run `flutter pub get`.
-6. Start the application with `flutter run`.
+To share a build without the Play Store: `flutter build apk --release` and install the APK directly.
 
 ## Development
 
-Run static analysis with:
-
 ```bash
 flutter analyze
-```
-
-Run the test suite with:
-
-```bash
 flutter test
 ```
 
-## Status
+Tests cover the SMS parsers, the ingestion pipeline, database migrations, payment matching, statement import, forecasting, category rules, and a smoke render of every main screen in light and dark. CI runs both on every push.
 
-RigiFlow is an active development project and is presented as a mobile engineering project rather than a finished production product.
+## Privacy
+
+Financial data stays in a local SQLite database. A copy syncs to your own Firestore space for your other devices and anyone you add to your household. AI features receive category totals only, never raw messages or account numbers.

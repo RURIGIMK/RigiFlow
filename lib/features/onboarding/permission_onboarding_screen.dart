@@ -151,7 +151,7 @@ class _PermissionOnboardingScreenState
                       onPressed: _finish,
                       child: Text(
                         'Taking a while? Skip and continue →',
-                        style: TextStyle(color: AppColors.textMuted.withOpacity(0.8)),
+                        style: TextStyle(color: AppColors.textMuted.withValues(alpha: 0.8)),
                       ),
                     ),
                   ].animate().fadeIn(duration: 400.ms),

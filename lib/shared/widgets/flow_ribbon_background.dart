@@ -58,8 +58,8 @@ class _RibbonPainter extends CustomPainter {
     final paint = Paint()
       ..shader = LinearGradient(
         colors: [
-          AppColors.flow.withOpacity(0.18),
-          AppColors.surface.withOpacity(0.0),
+          AppColors.flow.withValues(alpha: 0.18),
+          AppColors.surface.withValues(alpha: 0.0),
         ],
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
